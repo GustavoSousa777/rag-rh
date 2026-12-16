@@ -15,6 +15,8 @@ curl -fsS "https://$DOMAIN/api/ready"
 
 O nome da imagem publicada é `ghcr.io/gustavosousa777/rag-rh` e o workflow publica uma tag por SHA. O deploy usa o digest resultante em `.env.deploy`. Configure os ambientes GitHub `release` e `production` com revisores, quando disponíveis, e habilite `ENABLE_RELEASE` e `ENABLE_DEPLOY` explicitamente. Secrets do ambiente `production` incluem `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS` e `DEPLOY_PATH`. Valide a chave pública do host SSH por canal confiável. O host de deploy precisa do Compose e acesso prévio para obter a imagem do GHCR.
 
+O CI usa runners Ubuntu padrão no repositório público. Para persistir relatórios como artifacts, defina a variável de repositório `CI_UPLOAD_ARTIFACTS=true` após confirmar a franquia de armazenamento do plano. As verificações continuam ativas e registram resultados nos logs quando o upload fica desabilitado. [Faturamento do GitHub Actions](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
+
 Em caso de falha da readiness após atualização, o workflow restaura a configuração de imagem anterior quando disponível. Para rollback manual, use o digest previamente validado, verifique a compatibilidade da versão ativa no banco e execute `docker compose --env-file .env --env-file .env.deploy up -d --wait`. Na primeira publicação não há imagem anterior para restaurar.
 
 ## Backup e restauração

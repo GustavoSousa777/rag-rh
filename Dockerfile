@@ -14,7 +14,10 @@ ENV NODE_ENV=development
 CMD ["npm", "run", "ingest"]
 
 FROM alpine:3.24 AS runner
-RUN apk add --no-cache ca-certificates libstdc++ && addgroup -S app && adduser -S app -G app
+RUN apk upgrade --no-cache \
+  && apk add --no-cache ca-certificates libstdc++ \
+  && addgroup -S app \
+  && adduser -S app -G app
 COPY --from=deps /usr/local/bin/node /usr/local/bin/node
 ENV NODE_ENV=production HOSTNAME=0.0.0.0 PORT=3000 NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app

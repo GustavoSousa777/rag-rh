@@ -31,7 +31,7 @@ jobs:
       - run: npm run build
       - run: npm run eval:deterministico
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: always()
+        if: always() && vars.CI_UPLOAD_ARTIFACTS == 'true'
         with:
           name: qualidade
           path: |
@@ -65,7 +65,7 @@ jobs:
       - run: npm ci
       - run: npm run test:integration -- --reporter=default --reporter=junit --outputFile.junit=reports/integration.xml
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: always()
+        if: always() && vars.CI_UPLOAD_ARTIFACTS == 'true'
         with: { name: integracao, path: reports/integration.xml, retention-days: 7 }
 
   e2e:
@@ -80,7 +80,7 @@ jobs:
       - run: npx --no-install playwright install --with-deps chromium
       - run: npm run test:e2e
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: always()
+        if: always() && vars.CI_UPLOAD_ARTIFACTS == 'true'
         with:
           name: playwright
           path: |
@@ -98,7 +98,8 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - name: npm audit
-        run: npm audit --omit=dev --audit-level=high --json > npm-audit.json
+        shell: bash
+        run: npm audit --omit=dev --audit-level=high --json | tee npm-audit.json
       - name: Gitleaks
         if: success() || failure()
         run: |
@@ -106,7 +107,7 @@ jobs:
             ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb \
             git --redact=100 --report-format sarif --report-path /repo/gitleaks.sarif .
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: always()
+        if: always() && vars.CI_UPLOAD_ARTIFACTS == 'true'
         with:
           name: seguranca
           path: |
@@ -140,6 +141,12 @@ jobs:
           cache: false
           format: json
           output: trivy.json
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - name: Mostrar resultado do Trivy
         if: always()
+        run: |
+          if [ -s trivy.json ]; then
+            jq -r '.Results[]? | .Target as $t | .Vulnerabilities[]? | [$t,.VulnerabilityID,.PkgName,.Severity,.FixedVersion] | @tsv' trivy.json
+          fi
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always() && vars.CI_UPLOAD_ARTIFACTS == 'true'
         with: { name: trivy, path: trivy.json, retention-days: 7 }

@@ -79,5 +79,5 @@ jobs:
           GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
         run: npm run eval -- --mode "$EVAL_MODE" --strategy "$EVAL_STRATEGY" --limit "$EVAL_LIMIT"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: always()
+        if: always() && vars.CI_UPLOAD_ARTIFACTS == 'true'
         with: { name: eval-real, path: 'eval/results/*.json', retention-days: 14 }

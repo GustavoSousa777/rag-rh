@@ -30,15 +30,16 @@ A auditoria inicial reproduziu oito alertas. Um era crítico em `cross-spawn`. O
 
 | Validação | Estado | Evidência |
 | --- | --- | --- |
-| Instalação reproduzível e dependências bloqueantes | APROVADA | npm ci no Linux Alpine com Node 24. Auditorias npm de produção e completa com zero alertas |
+| Instalação reproduzível e dependências bloqueantes | APROVADA | npm ci no Linux Alpine com Node 24 e instalação limpa no Windows com Node 22. Auditorias npm de produção e completa com zero alertas |
 | Vitest unitário | APROVADA | 40 testes em 6 arquivos, incluindo API SSE, timeout, cancelamento, orçamento, chunking e citações |
-| ESLint, TypeScript e build nativo no Windows | PENDENTE | Revalidação final em curso. O build Next.js dentro do Docker foi concluído |
+| ESLint, TypeScript e build nativo no Windows | APROVADA | Verificações locais concluídas. O `npm run build` também foi executado dentro do Docker |
 | Gitleaks | APROVADA | Scan local do histórico até o primeiro commit de hardening, sem vazamentos detectados |
 | Build Docker e smoke | APROVADA | Imagem de 75,8 MB reportados pelo Docker, usuário app, Node 24.24.0 e sem npm. Liveness 200 e readiness 503 sem dependências |
-| Trivy final | PENDENTE | Base do scanner em validação |
+| Trivy da primeira imagem reconstruída | REPROVADA | Sete ocorrências HIGH corrigíveis, referentes a três CVEs do BusyBox e do OpenSSL do Alpine. As ocorrências do npm empacotado deixaram de aparecer |
+| Trivy após atualização de pacotes Alpine | PENDENTE | Nova imagem em validação com o mesmo gate |
 | Caddy | APROVADA | Configuração validada. SSE com TTFT de 282 ms e duração de 392 ms em uma amostra local com cancelamento e retomada |
 | Integração | APROVADA | Seis testes em PostgreSQL, pgvector, Valkey e coletor OTLP local. Inclui transações, concorrência, readiness, indisponibilidade do cache e exportação |
-| Playwright | PENDENTE | Validação Chromium em curso |
+| Playwright | APROVADA | Três testes em Chromium com os contratos SSE e HTTP simulados sobre a imagem local. Cobrem envio, fontes, acompanhamento, regeneração, 429, desconexão, cancelamento e viewport móvel |
 | Métricas de avaliação determinística | APROVADA | Quatro fixtures testaram Top-K, múltiplas fontes e caso sem fonte. Hit@5 de 2/3 no exemplo sintético esperado |
 | Carga com IA simulada | APROVADA | Perfis de 1, 5, 10, 20 e 50 VUs, todos com zero requisições inesperadas nos thresholds adotados |
 | Sintaxe dos workflows | APROVADA | Actionlint 1.7.12 verificou os três workflows |
@@ -72,4 +73,4 @@ A aplicação requer `DATABASE_URL` e `GOOGLE_GENERATIVE_AI_API_KEY` para geraç
 
 Adições diretas de runtime incluem `ioredis`, `@opentelemetry/api`, `@opentelemetry/sdk-trace` e `@opentelemetry/exporter-trace-otlp-http`. A dependência de desenvolvimento adicionada é `@playwright/test`. Nenhuma dependência direta de funcionalidade foi removida. O Next.js e seu preset ESLint receberam patch compatível.
 
-O primeiro commit, `8d96e6b`, implementa o hardening, a ingestão versionada, as suítes determinísticas e os workflows. Consulte a lista exata de arquivos criados e modificados com `git diff --name-status 25c13f7...HEAD` e o histórico com `git log --oneline 25c13f7..HEAD`. A release `v1.0.0` depende da validação dos critérios essenciais.
+O primeiro commit, `8d96e6b`, implementa o hardening, a ingestão versionada, as suítes determinísticas e os workflows. O commit `185947c` ajusta o contrato OTLP v4, as verificações de navegador e a inicialização do smoke test. Consulte a lista exata de arquivos criados e modificados com `git diff --name-status 25c13f7...HEAD` e o histórico com `git log --oneline 25c13f7..HEAD`. A release `v1.0.0` depende da validação dos critérios essenciais.
