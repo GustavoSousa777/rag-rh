@@ -33,11 +33,12 @@ A auditoria inicial reproduziu oito alertas. Um era crítico em `cross-spawn`. O
 | Instalação reproduzível e dependências bloqueantes | APROVADA | npm ci no Linux Alpine com Node 24. Auditorias npm de produção e completa com zero alertas |
 | Vitest unitário | APROVADA | 40 testes em 6 arquivos, incluindo API SSE, timeout, cancelamento, orçamento, chunking e citações |
 | ESLint, TypeScript e build nativo no Windows | PENDENTE | Revalidação final em curso. O build Next.js dentro do Docker foi concluído |
-| Gitleaks | PENDENTE | Histórico do ponto de partida aprovado. Nova branch ainda em validação |
+| Gitleaks | APROVADA | Scan local do histórico até o primeiro commit de hardening, sem vazamentos detectados |
 | Build Docker e smoke | APROVADA | Imagem de 75,8 MB reportados pelo Docker, usuário app, Node 24.24.0 e sem npm. Liveness 200 e readiness 503 sem dependências |
 | Trivy final | PENDENTE | Base do scanner em validação |
 | Caddy | APROVADA | Configuração validada. SSE com TTFT de 282 ms e duração de 392 ms em uma amostra local com cancelamento e retomada |
-| Integração e E2E | PENDENTE | Validação final em curso |
+| Integração | APROVADA | Seis testes em PostgreSQL, pgvector, Valkey e coletor OTLP local. Inclui transações, concorrência, readiness, indisponibilidade do cache e exportação |
+| Playwright | PENDENTE | Validação Chromium em curso |
 | Métricas de avaliação determinística | APROVADA | Quatro fixtures testaram Top-K, múltiplas fontes e caso sem fonte. Hit@5 de 2/3 no exemplo sintético esperado |
 | Carga com IA simulada | APROVADA | Perfis de 1, 5, 10, 20 e 50 VUs, todos com zero requisições inesperadas nos thresholds adotados |
 | Sintaxe dos workflows | APROVADA | Actionlint 1.7.12 verificou os três workflows |
@@ -59,7 +60,7 @@ k6 1.8.0 no Windows, Intel Core i7-1165G7 com oito CPUs lógicas. A fixture em N
 | 20 | 350 | 0 | 146 | 28,79 | 242 ms | 472 ms | 632 ms |
 | 50 | 69 | 0 | 208 | 14,65 | 1.470 ms | 4.010 ms | 5.090 ms |
 
-Os perfis validaram recuperação após a carga. Medições de SSE separadas confirmaram primeiro evento de texto, stream completo e retomada após cancelamento. A amostra direta demorou 1.114 ms até o primeiro evento e 1.293 ms até o encerramento. A execução via Caddy foi uma amostra posterior, com processo já aquecido. Não foram coletadas séries de CPU, memória ou pool durante o ensaio.
+Os perfis validaram recuperação após a carga. O perfil adicional com cinco VUs e cookie persistente produziu 75 respostas 200, 99 respostas 429 com Retry-After e zero erros inesperados. Medições de SSE separadas confirmaram primeiro evento de texto, stream completo e retomada após cancelamento. A amostra direta demorou 1.114 ms até o primeiro evento e 1.293 ms até o encerramento. A execução via Caddy foi uma amostra posterior, com processo já aquecido. Não foram coletadas séries de CPU, memória ou pool durante o ensaio.
 
 ## Operação e limitações
 
@@ -71,4 +72,4 @@ A aplicação requer `DATABASE_URL` e `GOOGLE_GENERATIVE_AI_API_KEY` para geraç
 
 Adições diretas de runtime incluem `ioredis`, `@opentelemetry/api`, `@opentelemetry/sdk-trace` e `@opentelemetry/exporter-trace-otlp-http`. A dependência de desenvolvimento adicionada é `@playwright/test`. Nenhuma dependência direta de funcionalidade foi removida. O Next.js e seu preset ESLint receberam patch compatível.
 
-A revisão do PR apresenta os arquivos adicionados e modificados, com o histórico dos commits da branch. A release `v1.0.0` depende da validação dos critérios essenciais.
+O primeiro commit, `8d96e6b`, implementa o hardening, a ingestão versionada, as suítes determinísticas e os workflows. Consulte a lista exata de arquivos criados e modificados com `git diff --name-status 25c13f7...HEAD` e o histórico com `git log --oneline 25c13f7..HEAD`. A release `v1.0.0` depende da validação dos critérios essenciais.

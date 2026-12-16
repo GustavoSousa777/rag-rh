@@ -6,9 +6,11 @@ import { fecharObservabilidade, iniciarTrace } from "@/lib/observabilidade";
 it("exporta OTLP opcional com metadados produzidos pela aplicação", async () => {
   let caminho: string | undefined;
   let proxyRecebeuCredenciais = false;
+  let versaoIngestao: string | string[] | undefined;
   let bytes = "";
   const collector = createServer(async (req, res) => {
     caminho = req.url;
+    versaoIngestao = req.headers["x-langfuse-ingestion-version"];
     proxyRecebeuCredenciais = req.headers.authorization?.startsWith("Basic ") ?? false;
     for await (const chunk of req) bytes += String(chunk);
     res.writeHead(200, { "content-type": "application/json" }).end("{}");
@@ -28,6 +30,7 @@ it("exporta OTLP opcional com metadados produzidos pela aplicação", async () =
     await fecharObservabilidade();
     expect(caminho).toBe("/api/public/otel/v1/traces");
     expect(proxyRecebeuCredenciais).toBe(true);
+    expect(versaoIngestao).toBe("4");
     expect(bytes).toContain("id-teste-de-trace");
     expect(bytes).toContain("sessao-pseudonimizada");
     expect(bytes).toContain("embedding");

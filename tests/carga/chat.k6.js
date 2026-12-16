@@ -30,7 +30,7 @@ http.setResponseCallback(http.expectedStatuses(200, 429, 503));
 export function setup() {
   if (http.get(url + "/fixture").body !== "rag-rh-fixture") throw new Error("O servidor local de fixture deve estar ativo.");
 }
-export default function () {
+export default function exercitarChat() {
   const r = http.post(url + "/api/chat", corpo, opcoes);
   const aceita = r.status === 200 && String(r.body).includes("data: [DONE]");
   const limitada = r.status === 429 && Boolean(r.headers["Retry-After"]);

@@ -116,7 +116,7 @@ export async function atenderChat(req: Request, deps = depsPadrao) {
                 try {
                   return await deps.buscarTrechos(consulta, {
                     sinal: sinalTool ?? sinal,
-                    observarEmbedding: () => trace.etapa("embedding"),
+                    observarEmbedding: () => trace.etapa("embedding", env.GEMINI_EMBEDDING_MODEL),
                   });
                 } finally {
                   fimBusca();
@@ -131,7 +131,7 @@ export async function atenderChat(req: Request, deps = depsPadrao) {
         tokensEntrada += resultado.usage.inputTokens ?? 0;
         tokensSaida += resultado.usage.outputTokens ?? 0;
       } finally {
-        fimPlano();
+        fimPlano({ tokensEntrada, tokensSaida });
       }
       if (!trechos.length) resposta = SEM_FONTE;
       else {
@@ -158,6 +158,8 @@ export async function atenderChat(req: Request, deps = depsPadrao) {
           }
 
           const fimGeracao = trace.etapa("geracao");
+          const entradaAnterior = tokensEntrada;
+          const saidaAnterior = tokensSaida;
           let texto = "";
           try {
             const result = streamText({
@@ -190,7 +192,7 @@ export async function atenderChat(req: Request, deps = depsPadrao) {
               writer.write(parte);
             }
           } finally {
-            fimGeracao({ resultado });
+            fimGeracao({ resultado, tokensEntrada: tokensEntrada - entradaAnterior, tokensSaida: tokensSaida - saidaAnterior });
           }
         } catch {
           resultado = timeout.aborted ? "timeout" : sinal.aborted ? "cancelado" : "erro_stream";

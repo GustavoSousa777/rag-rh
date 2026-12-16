@@ -23,7 +23,10 @@ function getTracer() {
       (url.protocol === "http:" && !["localhost", "127.0.0.1"].includes(url.hostname))) return;
     const exporter = new OTLPTraceExporter({
       url: new URL("/api/public/otel/v1/traces", url).toString(),
-      headers: { Authorization: `Basic ${Buffer.from(`${publica}:${secreta}`).toString("base64")}` },
+      headers: {
+        Authorization: `Basic ${Buffer.from(`${publica}:${secreta}`).toString("base64")}`,
+        "x-langfuse-ingestion-version": "4",
+      },
       timeoutMillis: 2000,
     });
     provider = new TracerProvider({
@@ -62,13 +65,26 @@ function encerrar(span: Span | undefined, medidas: Medidas) {
 
 export function iniciarTrace(requestId: string, sessao: string, modelo: string, prompt: string) {
   const otel = getTracer();
-  const raiz = otel?.startSpan("chat");
+  const atributosTrace = { "langfuse.session.id": sessao, "langfuse.version": prompt, "langfuse.trace.metadata.requestId": requestId };
+  const raiz = otel?.startSpan("chat", { attributes: atributosTrace });
   const contexto: Context = raiz ? trace.setSpan(ROOT_CONTEXT, raiz) : ROOT_CONTEXT;
   const inicio = performance.now();
   return {
-    etapa(nome: "planejamento" | "geracao" | "buscarPolitica" | "embedding" | "retrieval") {
-      const span = otel?.startSpan(nome, {}, contexto);
-      return (medidas: Medidas = {}) => encerrar(span, medidas);
+    etapa(nome: "planejamento" | "geracao" | "buscarPolitica" | "embedding" | "retrieval", modeloEtapa?: string) {
+      const tipo = {
+        planejamento: "generation", geracao: "generation", buscarPolitica: "tool", embedding: "embedding", retrieval: "retriever",
+      }[nome];
+      const span = otel?.startSpan(nome, {
+        attributes: {
+          ...atributosTrace, "langfuse.observation.type": tipo,
+          "gen_ai.request.model": modeloEtapa ?? (tipo === "generation" ? modelo : undefined),
+        },
+      }, contexto);
+      return (medidas: Medidas = {}) => {
+        if (medidas.tokensEntrada !== undefined) span?.setAttribute("gen_ai.usage.input_tokens", medidas.tokensEntrada);
+        if (medidas.tokensSaida !== undefined) span?.setAttribute("gen_ai.usage.output_tokens", medidas.tokensSaida);
+        encerrar(span, medidas);
+      };
     },
     encerrar(medidas: Medidas) {
       const fim = { ...medidas, requestId, modelo, prompt, latenciaMs: Math.round(performance.now() - inicio) };

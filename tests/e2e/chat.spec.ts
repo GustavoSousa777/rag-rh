@@ -54,11 +54,12 @@ test("apresenta espera no 429 e permite recuperar uma falha de rede", async ({ p
   });
   await page.goto("/");
   await enviar(page, "Qual é o valor mensal?");
-  await expect(page.getByRole("alert")).toContainText("Muitas requisições.");
+  const erro = page.getByRole("log", { name: "Conversa" }).getByRole("alert");
+  await expect(erro).toContainText("Muitas requisições.");
   const repetir = page.getByRole("button", { name: "Tentar de novo" });
   await expect(repetir).toBeEnabled({ timeout: 5000 });
   await repetir.click();
-  await expect(page.getByRole("alert")).toContainText("conexão");
+  await expect(erro).toContainText("conexão");
   await repetir.click();
   await expect(page.getByText("Consulta recuperada.")).toBeVisible();
   await expect(page.getByText("Qual é o valor mensal?", { exact: true })).toHaveCount(1);
