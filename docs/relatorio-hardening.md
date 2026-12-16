@@ -33,12 +33,12 @@ A auditoria inicial reproduziu oito alertas. Um era crítico em `cross-spawn`. O
 | Instalação reproduzível e dependências bloqueantes | APROVADA | npm ci no Linux Alpine com Node 24 e instalação limpa no Windows com Node 22. Auditorias npm de produção e completa com zero alertas |
 | Vitest unitário | APROVADA | 40 testes em 6 arquivos, incluindo API SSE, timeout, cancelamento, orçamento, chunking e citações |
 | ESLint, TypeScript e build nativo no Windows | APROVADA | Verificações locais concluídas. O `npm run build` também foi executado dentro do Docker |
-| Gitleaks | APROVADA | Scan local do histórico até o primeiro commit de hardening, sem vazamentos detectados |
-| Build Docker e smoke | APROVADA | Imagem de 75,8 MB reportados pelo Docker, usuário app, Node 24.24.0 e sem npm. Liveness 200 e readiness 503 sem dependências |
+| Gitleaks | APROVADA | Histórico local e alterações até `6ab04fe` escaneados sem vazamentos detectados |
+| Build Docker e smoke | APROVADA | Imagem de aproximadamente 76 MB, usuário app, Node 24.24.0 e sem npm. Liveness 200 e readiness 503 sem dependências, confirmadas novamente após o patch do Alpine |
 | Trivy da primeira imagem reconstruída | REPROVADA | Sete ocorrências HIGH corrigíveis, referentes a três CVEs do BusyBox e do OpenSSL do Alpine. As ocorrências do npm empacotado deixaram de aparecer |
-| Trivy após atualização de pacotes Alpine | PENDENTE | Nova imagem em validação com o mesmo gate |
+| Trivy após atualização de pacotes Alpine | APROVADA | Trivy 0.77.0, zero HIGH e CRITICAL corrigíveis na imagem `23b7a7849b97`. O inventário com todas as severidades também retornou zero ocorrências detectadas |
 | Caddy | APROVADA | Configuração validada. SSE com TTFT de 282 ms e duração de 392 ms em uma amostra local com cancelamento e retomada |
-| Integração | APROVADA | Seis testes em PostgreSQL, pgvector, Valkey e coletor OTLP local. Inclui transações, concorrência, readiness, indisponibilidade do cache e exportação |
+| Integração | APROVADA | Seis testes em PostgreSQL, pgvector, Valkey e coletor OTLP local. Inclui transações, concorrência, readiness, indisponibilidade do cache e exportação OTLP v4 com atributos pseudonimizados |
 | Playwright | APROVADA | Três testes em Chromium com os contratos SSE e HTTP simulados sobre a imagem local. Cobrem envio, fontes, acompanhamento, regeneração, 429, desconexão, cancelamento e viewport móvel |
 | Métricas de avaliação determinística | APROVADA | Quatro fixtures testaram Top-K, múltiplas fontes e caso sem fonte. Hit@5 de 2/3 no exemplo sintético esperado |
 | Carga com IA simulada | APROVADA | Perfis de 1, 5, 10, 20 e 50 VUs, todos com zero requisições inesperadas nos thresholds adotados |
@@ -46,8 +46,10 @@ A auditoria inicial reproduziu oito alertas. Um era crítico em `cross-spawn`. O
 | Qualidade de retrieval com Gemini | BLOQUEADA | Sem confirmação de cota e autorização para consumo real |
 | Fidelidade, julgamento e qualidade da geração real | BLOQUEADA | Sem autorização e configuração de Gemini para avaliação real |
 | Exportação Langfuse em conta externa | PENDENTE | Sem credenciais disponibilizadas |
-| CI da branch, PR e deploy | PENDENTE | Publicação após as validações de código. Deploy depende de ambiente e autorização |
-| Autenticação corporativa e cobrança | NÃO APLICÁVEL | Demonstração fictícia. Nenhum serviço pago contratado nem cobrança efetuada |
+| CI remoto e PR | BLOQUEADA | A revisão automática impediu o push sem autorização explícita para publicar o código no repositório público. Workflows validados com actionlint e descrição do PR preparada localmente |
+| Deploy em produção | PENDENTE | Pipeline preparado e dependente de ambiente autorizado, configuração e revisão |
+| Autenticação corporativa | NÃO APLICÁVEL | A versão é uma demonstração pública de um manual fictício |
+| Restrições financeiras | APROVADA | R$ 0,00 em serviços contratados e consumo pago. Execução de IA determinística local |
 
 ## Carga local com IA simulada
 
@@ -65,7 +67,7 @@ Os perfis validaram recuperação após a carga. O perfil adicional com cinco VU
 
 ## Operação e limitações
 
-O limite de similaridade de 0,35, os limites de carga e a reserva de tokens são parâmetros de partida. A janela de consumo é local à aplicação e não corresponde necessariamente ao horário de reset do provedor. O resultado de fixtures não mede qualidade de Gemini. O juiz estruturado acompanha fidelidade, correção, relevância, completude e recusas, sem substituir revisão humana. As referências verificam a presença de chunks recuperados. Elas não comprovam semanticamente cada afirmação já transmitida.
+A validação local cobriu limitação por identidade e global, proxy, payload, histórico sem autoridade factual, timeout e cancelamento, streaming, readiness positiva e negativa, ingestão concorrente, versões e citações. O limite de similaridade de 0,35, os limites de carga e a reserva de tokens são parâmetros de partida. A janela de consumo é local à aplicação e não corresponde necessariamente ao horário de reset do provedor. O resultado de fixtures não mede qualidade de Gemini. O juiz estruturado acompanha fidelidade, correção, relevância, completude e recusas, sem substituir revisão humana. As referências verificam a presença de chunks recuperados. Elas não comprovam semanticamente cada afirmação já transmitida.
 
 A aplicação requer `DATABASE_URL` e `GOOGLE_GENERATIVE_AI_API_KEY` para geração real. Em produção via Compose são necessários `DATABASE_URL_DOCKER`, `POSTGRES_PASSWORD`, `SESSION_SECRET`, `DOMAIN` e `APP_IMAGE`. Langfuse usa `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY` e `LANGFUSE_SECRET_KEY` quando configurado. Os secrets do SSH são restritos ao job de deploy. Os procedimentos de execução, testes, restauração e publicação estão no runbook. [Operação e deploy](operacao.md).
 
@@ -73,4 +75,4 @@ A aplicação requer `DATABASE_URL` e `GOOGLE_GENERATIVE_AI_API_KEY` para geraç
 
 Adições diretas de runtime incluem `ioredis`, `@opentelemetry/api`, `@opentelemetry/sdk-trace` e `@opentelemetry/exporter-trace-otlp-http`. A dependência de desenvolvimento adicionada é `@playwright/test`. Nenhuma dependência direta de funcionalidade foi removida. O Next.js e seu preset ESLint receberam patch compatível.
 
-O primeiro commit, `8d96e6b`, implementa o hardening, a ingestão versionada, as suítes determinísticas e os workflows. O commit `185947c` ajusta o contrato OTLP v4, as verificações de navegador e a inicialização do smoke test. Consulte a lista exata de arquivos criados e modificados com `git diff --name-status 25c13f7...HEAD` e o histórico com `git log --oneline 25c13f7..HEAD`. A release `v1.0.0` depende da validação dos critérios essenciais.
+O primeiro commit, `8d96e6b`, implementa o hardening, a ingestão versionada, as suítes determinísticas e os workflows. O commit `185947c` ajusta o contrato OTLP v4, as verificações de navegador e a inicialização do smoke test. O commit `6ab04fe` corrige os pacotes Alpine e torna o upload de artifacts opt-in para respeitar a franquia. Consulte a lista exata de arquivos criados e modificados com `git diff --name-status 25c13f7...HEAD` e o histórico com `git log --oneline 25c13f7..HEAD`. A release `v1.0.0` depende da validação dos critérios essenciais.
