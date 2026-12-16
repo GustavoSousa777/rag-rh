@@ -5,6 +5,7 @@ export type Chunk = {
   secao: string; // "1.3.2", "Anexo A"...
   titulo: string; // "Auxílio Home Office"
   pagina: number;
+  paginaFinal: number;
   parte: number; // 1 quando a secao cabe em um chunk
   conteudo: string; // texto da secao
   textoEmbedado: string; // cabecalho + conteudo, e o que vai para o embedding
@@ -19,27 +20,28 @@ const RE_SECAO = new RegExp(`^(\\d{1,2}\\.\\d{1,2}(?:\\.\\d{1,2})?)\\s+([${MAIUS
 const RE_FINAIS = /^DISPOSIÇÕES FINAIS$/;
 const RE_SO_MAIUSCULAS = new RegExp(`^[${MAIUSCULA}0-9 ,&/-]+$`);
 
-type Secao = { capitulo: string; secao: string; titulo: string; pagina: number; linhas: string[] };
+type Secao = { capitulo: string; secao: string; titulo: string; pagina: number; paginaFinal: number; linhas: string[] };
 
 function tituloCapitulo(titulo: string) {
   const t = titulo.trim().toLocaleLowerCase("pt-BR");
   return t.charAt(0).toLocaleUpperCase("pt-BR") + t.slice(1);
 }
 
-/** Divide o texto de uma secao em partes de no maximo maxChars, quebrando so entre paragrafos. */
+/** Divide o texto de uma secao em partes de no maximo maxChars, priorizando parágrafos e palavras. */
 function dividir(texto: string, maxChars: number): string[] {
-  if (texto.length <= maxChars) return [texto];
   const partes: string[] = [];
-  let atual = "";
-  for (const par of texto.split("\n")) {
-    if (atual && atual.length + par.length + 1 > maxChars) {
-      partes.push(atual);
-      atual = par;
-    } else {
-      atual = atual ? `${atual}\n${par}` : par;
-    }
+  let restante = texto;
+  while (restante.length > maxChars) {
+    const janela = restante.slice(0, maxChars + 1);
+    const minimo = Math.floor(maxChars / 2);
+    const paragrafo = janela.lastIndexOf("\n");
+    const espaco = janela.lastIndexOf(" ");
+    let corte = paragrafo >= minimo ? paragrafo : espaco >= minimo ? espaco : maxChars;
+    if (/[\uD800-\uDBFF]/.test(restante[corte - 1])) corte--;
+    partes.push(restante.slice(0, corte).trimEnd());
+    restante = restante.slice(corte).trimStart();
   }
-  if (atual) partes.push(atual);
+  if (restante) partes.push(restante);
   return partes;
 }
 
@@ -52,8 +54,9 @@ function cabecalho(c: { capitulo: string; secao: string; titulo: string }): stri
 /** Gera um chunk por secao (subsecoes separadas), partindo so as longas. */
 export function chunkPorSecao(paginas: string[], opcoes: Opcoes = {}): Chunk[] {
   const maxChars = opcoes.maxChars ?? 1500;
+  if (!Number.isInteger(maxChars) || maxChars < 80) throw new Error("Limite de chunk inválido.");
   const secoes: Secao[] = [];
-  let atual: Secao = { capitulo: "Capa", secao: "Capa", titulo: "Identificação do manual", pagina: 1, linhas: [] };
+  let atual: Secao = { capitulo: "Capa", secao: "Capa", titulo: "Identificação do manual", pagina: 1, paginaFinal: 1, linhas: [] };
   let capituloAtual = "Capa";
   let ultimaSecaoNum: number[] = [];
 
@@ -77,7 +80,7 @@ export function chunkPorSecao(paginas: string[], opcoes: Opcoes = {}): Chunk[] {
         }
         capituloAtual = cap[1];
         ultimaSecaoNum = [];
-        atual = { capitulo: capituloAtual, secao: `Cap. ${cap[1]}`, titulo: tituloCapitulo(titulo), pagina, linhas: [] };
+        atual = { capitulo: capituloAtual, secao: `Cap. ${cap[1]}`, titulo: tituloCapitulo(titulo), pagina, paginaFinal: pagina, linhas: [] };
         continue;
       }
 
@@ -85,14 +88,14 @@ export function chunkPorSecao(paginas: string[], opcoes: Opcoes = {}): Chunk[] {
       if (anexo) {
         fechar();
         capituloAtual = `Anexo ${anexo[1]}`;
-        atual = { capitulo: capituloAtual, secao: capituloAtual, titulo: tituloCapitulo(anexo[2]), pagina, linhas: [] };
+        atual = { capitulo: capituloAtual, secao: capituloAtual, titulo: tituloCapitulo(anexo[2]), pagina, paginaFinal: pagina, linhas: [] };
         continue;
       }
 
       if (RE_FINAIS.test(linha)) {
         fechar();
         capituloAtual = "Final";
-        atual = { capitulo: "Final", secao: "Final", titulo: "Disposições finais", pagina, linhas: [] };
+        atual = { capitulo: "Final", secao: "Final", titulo: "Disposições finais", pagina, paginaFinal: pagina, linhas: [] };
         continue;
       }
 
@@ -100,11 +103,12 @@ export function chunkPorSecao(paginas: string[], opcoes: Opcoes = {}): Chunk[] {
       if (sec && /^\d+$/.test(capituloAtual) && sec[1].split(".")[0] === capituloAtual && avanca(ultimaSecaoNum, sec[1])) {
         fechar();
         ultimaSecaoNum = sec[1].split(".").map(Number);
-        atual = { capitulo: capituloAtual, secao: sec[1], titulo: sec[2].trim(), pagina, linhas: [] };
+        atual = { capitulo: capituloAtual, secao: sec[1], titulo: sec[2].trim(), pagina, paginaFinal: pagina, linhas: [] };
         continue;
       }
 
       atual.linhas.push(linha);
+      atual.paginaFinal = pagina;
     }
   });
   fechar();
@@ -116,18 +120,19 @@ export function chunkPorSecao(paginas: string[], opcoes: Opcoes = {}): Chunk[] {
     if (!corpo) continue;
     const secao = s.secao.startsWith("Cap. ") ? s.capitulo : s.secao;
     const titulo = s.titulo;
-    const partes = dividir(corpo, maxChars);
+    const base = cabecalho({ capitulo: s.capitulo, secao, titulo });
+    const sujeito = base.slice(0, Math.min(240, maxChars - 40));
+    const partes = dividir(corpo, maxChars - sujeito.length - 2);
     partes.forEach((conteudo, idx) => {
-      const base = cabecalho({ capitulo: s.capitulo, secao, titulo });
-      const sufixo = partes.length > 1 ? ` (parte ${idx + 1}/${partes.length})` : "";
       chunks.push({
         capitulo: s.capitulo,
         secao,
         titulo,
         pagina: s.pagina,
+        paginaFinal: s.paginaFinal,
         parte: idx + 1,
         conteudo,
-        textoEmbedado: `${base}${sufixo}\n\n${conteudo}`,
+        textoEmbedado: `${sujeito}\n\n${conteudo}`,
       });
     });
   }

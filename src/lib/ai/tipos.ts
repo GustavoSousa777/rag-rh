@@ -1,5 +1,14 @@
-import type { InferUITools, UIMessage } from "ai";
-import type { buscarPolitica } from "./tools";
+import type { UIMessage } from "ai";
 
-export type Ferramentas = InferUITools<{ buscarPolitica: typeof buscarPolitica }>;
-export type MensagemChat = UIMessage<never, never, Ferramentas>;
+export type FontePublica = {
+  id: string;
+  documento: string;
+  versao: string;
+  secao: string;
+  titulo: string;
+  pagina: number;
+  paginaFinal: number;
+};
+
+export type DadosChat = { fontes: FontePublica[] };
+export type MensagemChat = UIMessage<never, DadosChat>;

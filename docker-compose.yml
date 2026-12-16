@@ -3,46 +3,76 @@ services:
     image: pgvector/pgvector:pg17
     restart: unless-stopped
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD}
     volumes: [pgdata:/var/lib/postgresql/data]
-    # Sem "ports": o banco so existe na rede interna do compose.
+    networks: [dados]
+    mem_limit: 768m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s
-      timeout: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+    command: ["valkey-server", "--appendonly", "yes", "--maxmemory", "96mb", "--maxmemory-policy", "noeviction"]
+    networks: [dados]
+    volumes: [redis_data:/data]
+    mem_limit: 192m
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
       retries: 10
 
   app:
-    build: .
+    image: ${APP_IMAGE:-rag-rh:local}
     restart: unless-stopped
-    env_file: .env
+    init: true
+    env_file: ${APP_ENV_FILE:-.env}
     environment:
-      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
+      DATABASE_URL: ${DATABASE_URL_DOCKER:?defina DATABASE_URL_DOCKER}
+      REDIS_URL: redis://redis:6379
+      APP_PUBLIC: "true"
+      TRUST_CADDY: "true"
+      APP_ORIGIN: https://${DOMAIN:-localhost}
     depends_on:
       db: { condition: service_healthy }
-    expose: ["3000"]
+      redis: { condition: service_healthy }
+    networks: [proxy, dados]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    stop_grace_period: 65s
 
-  # Ingestao e eval rodam como tarefas a parte, fora da imagem de runtime:
-  #   docker compose run --rm app-tools                      (ingestao)
-  #   docker compose run --rm app-tools npm run eval         (eval)
   app-tools:
-    profiles: ["tools"]
+    profiles: [tools]
     build: { context: ., target: tools }
-    env_file: .env
+    env_file: ${APP_ENV_FILE:-.env}
     environment:
-      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
+      DATABASE_URL: ${DATABASE_URL_DOCKER:?defina DATABASE_URL_DOCKER}
     depends_on:
       db: { condition: service_healthy }
+    networks: [dados, saida]
 
-  caddy: # HTTPS automatico quando DOMAIN e um dominio publico
-    image: caddy:2
+  caddy:
+    image: caddy:2.11-alpine
     restart: unless-stopped
     ports: ["80:80", "443:443"]
     environment:
       DOMAIN: ${DOMAIN:-localhost}
-    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data", "caddy_config:/config"]
+    networks: [proxy]
+    mem_limit: 192m
     depends_on: [app]
 
+networks:
+  proxy: {}
+  dados: { internal: true }
+  saida: {}
 volumes:
   pgdata: {}
+  redis_data: {}
   caddy_data: {}
+  caddy_config: {}

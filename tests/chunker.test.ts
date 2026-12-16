@@ -35,7 +35,7 @@ describe("chunker por secao (PDF real)", () => {
   });
 
   it("nenhum chunk passa do tamanho maximo", () => {
-    for (const c of chunks) expect(c.conteudo.length).toBeLessThanOrEqual(MAX + 400);
+    for (const c of chunks) expect(c.textoEmbedado.length).toBeLessThanOrEqual(MAX);
   });
 
   it("toda secao do manual virou chunk", () => {
@@ -101,5 +101,20 @@ describe("limpeza e emendas", () => {
     const cs = chunkPorSecao(sujo);
     expect(cs.map((c) => c.secao)).toEqual(["2.1", "2.2"]);
     expect(cs[1].conteudo).toContain("R$ 180,00");
+  });
+});
+
+describe("limite efetivo e origem das páginas", () => {
+  it("divide parágrafos muito longos contando o cabeçalho", () => {
+    const texto = "a".repeat(220);
+    const resultado = chunkPorSecao(["CAPÍTULO 2 — BENEFÍCIOS\n2.2 Saúde\n" + texto, "continua na segunda página."], { maxChars: 100 });
+    expect(resultado.length).toBeGreaterThan(2);
+    expect(resultado.every((c) => c.textoEmbedado.length <= 100)).toBe(true);
+    expect(resultado[0]).toMatchObject({ secao: "2.2", pagina: 1, paginaFinal: 2 });
+    expect(resultado.map((c) => c.conteudo).join("")).toContain(texto);
+  });
+
+  it("devolve zero chunks para extração vazia", () => {
+    expect(chunkPorSecao([" ", ""])).toEqual([]);
   });
 });

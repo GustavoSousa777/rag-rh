@@ -1,47 +1,83 @@
-name: eval
+name: eval-real
 on:
   workflow_dispatch:
     inputs:
+      quota_confirmada:
+        description: "Conferi os modelos, a cota disponível e o plano gratuito no AI Studio"
+        required: true
+        type: boolean
       mode:
-        description: "retrieval (barato) ou full (resposta + juiz LLM)"
+        description: "Modo da avaliação"
         default: retrieval
         type: choice
         options: [retrieval, full]
       strategy:
-        description: "tool ou always (so no modo full)"
+        description: "Estratégia de geração no modo full"
         default: tool
         type: choice
         options: [tool, always]
-  schedule:
-    - cron: "0 9 * * 1" # segundas, 09:00 UTC
+      limit:
+        description: "Número máximo de perguntas (1 a 35)"
+        default: 5
+        type: number
 
 permissions:
   contents: read
 
+concurrency:
+  group: eval-real-orcamento
+  cancel-in-progress: false
+
 jobs:
-  eval:
+  avaliar:
+    if: github.ref == 'refs/heads/main'
+    environment: eval-free
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       db:
         image: pgvector/pgvector:pg17
         env: { POSTGRES_PASSWORD: postgres }
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 10
     env:
-      DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
-      GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
-      GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash' }}
-      EVAL_MIN_HIT5: "0.85"
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+      GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+      GEMINI_EMBEDDING_MODEL: ${{ vars.GEMINI_EMBEDDING_MODEL }}
+      EVAL_JUDGE_MODEL: ${{ vars.EVAL_JUDGE_MODEL }}
+      EVAL_MAX_CALLS: ${{ vars.EVAL_MAX_CALLS }}
+      INGEST_MAX_EMBEDDINGS: ${{ vars.INGEST_MAX_EMBEDDINGS }}
+      GEMINI_FREE_TIER_CONFIRMED: ${{ inputs.quota_confirmada }}
+      EVAL_MODE: ${{ inputs.mode }}
+      EVAL_STRATEGY: ${{ inputs.strategy }}
+      EVAL_LIMIT: ${{ inputs.limit }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 24, cache: npm }
+      - name: Validar configuração
+        env:
+          GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
+        run: |
+          mkdir -p eval/results
+          printf '{"status":"bloqueada","motivo":"configuracao ou autorizacao ausente"}\n' > eval/results/status.json
+          if [ "$GEMINI_FREE_TIER_CONFIRMED" != "true" ] || [ "${#GOOGLE_GENERATIVE_AI_API_KEY}" -lt 10 ] || [ -z "$GEMINI_MODEL" ] || [ -z "$GEMINI_EMBEDDING_MODEL" ] || [ -z "$EVAL_MAX_CALLS" ] || [ -z "$INGEST_MAX_EMBEDDINGS" ]; then
+            echo "::error::Confirme a cota e configure GOOGLE_GENERATIVE_AI_API_KEY, GEMINI_MODEL, GEMINI_EMBEDDING_MODEL, EVAL_MAX_CALLS e INGEST_MAX_EMBEDDINGS no ambiente eval-free."
+            exit 1
+          fi
+          node -e 'const limites={EVAL_LIMIT:35,EVAL_MAX_CALLS:175,INGEST_MAX_EMBEDDINGS:500}; for(const [n,max] of Object.entries(limites)){const v=Number(process.env[n]);if(!Number.isInteger(v)||v<1||v>max){console.error("Limite inválido em "+n);process.exit(1)}}'
+          printf '{"status":"pendente","motivo":"avaliacao ainda nao iniciada"}\n' > eval/results/status.json
       - run: npm ci
-      - run: npm run ingest
-      - run: npm run eval -- --mode ${{ inputs.mode || 'retrieval' }} --strategy ${{ inputs.strategy || 'tool' }}
-      - uses: actions/upload-artifact@v4
+      - name: Ingestão
+        env:
+          GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
+        run: npm run ingest
+      - name: Avaliação com Gemini
+        env:
+          GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
+        run: npm run eval -- --mode "$EVAL_MODE" --strategy "$EVAL_STRATEGY" --limit "$EVAL_LIMIT"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
-        with:
-          name: eval-results
-          path: eval/results/*.json
+        with: { name: eval-real, path: 'eval/results/*.json', retention-days: 14 }

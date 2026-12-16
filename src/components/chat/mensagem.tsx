@@ -5,7 +5,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { MensagemChat } from "@/lib/ai/tipos";
 import { IconeCopiar, IconeOk, IconeRefazer, Marca } from "./icones";
-import { Fontes, fontesCitadas, fontesRecuperadas } from "./fontes";
+import { Fontes, fontesRecuperadas } from "./fontes";
 
 function textoDe(m: MensagemChat): string {
   return m.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
@@ -46,9 +46,8 @@ export function MensagemAssistente({
   onRefazer: () => void;
 }) {
   const [copiado, setCopiado] = useState(false);
-  const texto = textoDe(mensagem);
-  const buscando = mensagem.parts.some((p) => p.type === "tool-buscarPolitica" && p.state !== "output-available" && p.state !== "output-error");
-  const fontes = ativa ? [] : fontesCitadas(texto, fontesRecuperadas(mensagem));
+  const texto = textoDe(mensagem).replace(/\[F[1-9]\d?\]/g, "");
+  const fontes = ativa ? [] : fontesRecuperadas(mensagem);
 
   async function copiar() {
     try {
@@ -86,9 +85,9 @@ export function MensagemAssistente({
             </ReactMarkdown>
           </div>
         ) : (
-          ativa && <Pensando buscando={buscando} />
+          ativa && <Pensando buscando />
         )}
-        {ativa && texto && buscando && <Pensando buscando />}
+
         <Fontes fontes={fontes} />
         {!ativa && texto && (
           <div className="mt-3 flex items-center gap-1 text-muted">

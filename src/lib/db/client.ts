@@ -7,7 +7,13 @@ const globalRef = globalThis as unknown as { __sql?: ReturnType<typeof postgres>
 
 export function getSql() {
   if (!globalRef.__sql) {
-    globalRef.__sql = postgres(getEnv().DATABASE_URL, { max: 5, idle_timeout: 20 });
+    const env = getEnv();
+    globalRef.__sql = postgres(env.DATABASE_URL, {
+      max: env.DB_POOL_MAX,
+      idle_timeout: 20,
+      connect_timeout: env.DB_CONNECT_TIMEOUT_S,
+      connection: { statement_timeout: env.DB_STATEMENT_TIMEOUT_MS },
+    });
   }
   return globalRef.__sql;
 }

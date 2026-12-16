@@ -1,7 +1,8 @@
 import "server-only";
-import { google } from "@ai-sdk/google";
+import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { getEnv } from "@/lib/env";
 
 export function modeloChat() {
-  return google(getEnv().GEMINI_MODEL);
+  const env = getEnv();
+  return createGoogleGenerativeAI({ apiKey: env.GOOGLE_GENERATIVE_AI_API_KEY })(env.GEMINI_MODEL);
 }
