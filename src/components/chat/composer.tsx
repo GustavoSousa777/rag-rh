@@ -7,11 +7,13 @@ const MAX = 1000;
 
 export function Composer({
   ocupado,
+  bloqueado,
   onEnviar,
   onParar,
   foco,
 }: {
   ocupado: boolean;
+  bloqueado: boolean;
   onEnviar: (texto: string) => void;
   onParar: () => void;
   foco: number; // muda para devolver o foco ao campo
@@ -32,12 +34,12 @@ export function Composer({
 
   function enviar() {
     const t = valor.trim();
-    if (!t || ocupado) return;
+    if (!t || ocupado || bloqueado) return;
     onEnviar(t);
     setValor("");
   }
 
-  const pode = valor.trim().length > 0 && !ocupado;
+  const pode = valor.trim().length > 0 && !ocupado && !bloqueado;
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pb-3 sm:px-6">

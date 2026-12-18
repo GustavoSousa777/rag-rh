@@ -1,28 +1,33 @@
 import { embed, embedMany } from "ai";
-import { google } from "@ai-sdk/google";
+import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { getEnv } from "@/lib/env";
 
-function modelo() {
-  return google.embedding(getEnv().GEMINI_EMBEDDING_MODEL);
+function configuracao(tipo: "RETRIEVAL_DOCUMENT" | "RETRIEVAL_QUERY") {
+  const env = getEnv();
+  const google = createGoogleGenerativeAI({ apiKey: env.GOOGLE_GENERATIVE_AI_API_KEY });
+  return {
+    model: google.embedding(env.GEMINI_EMBEDDING_MODEL),
+    maxRetries: 0,
+    providerOptions: { google: { taskType: tipo, outputDimensionality: env.EMBEDDING_DIMENSIONS } },
+  };
 }
 
-/** Embeddings dos chunks (taskType RETRIEVAL_DOCUMENT). */
 export async function embedDocumentos(textos: string[]): Promise<number[][]> {
   const { embeddings } = await embedMany({
-    model: modelo(),
+    ...configuracao("RETRIEVAL_DOCUMENT"),
     values: textos,
-    maxParallelCalls: 2,
-    providerOptions: { google: { taskType: "RETRIEVAL_DOCUMENT", outputDimensionality: getEnv().EMBEDDING_DIMENSIONS } },
+    maxParallelCalls: 1,
+    abortSignal: AbortSignal.timeout(45_000),
   });
   return embeddings;
 }
 
-/** Embedding da pergunta (taskType RETRIEVAL_QUERY). */
-export async function embedPergunta(pergunta: string): Promise<number[]> {
+export async function embedPergunta(pergunta: string, sinal?: AbortSignal): Promise<number[]> {
+  const timeout = AbortSignal.timeout(6000);
   const { embedding } = await embed({
-    model: modelo(),
+    ...configuracao("RETRIEVAL_QUERY"),
     value: pergunta,
-    providerOptions: { google: { taskType: "RETRIEVAL_QUERY", outputDimensionality: getEnv().EMBEDDING_DIMENSIONS } },
+    abortSignal: sinal ? AbortSignal.any([sinal, timeout]) : timeout,
   });
   return embedding;
 }

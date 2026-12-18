@@ -1,83 +1,152 @@
 name: ci
 on:
   push:
+    branches: [main, 'feat/**']
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
 jobs:
   qualidade:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test -- --reporter=default --reporter=junit --outputFile.junit=reports/unit.xml
+      - run: npm run build
+      - run: npm run eval:deterministico
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always() && vars.CI_UPLOAD_ARTIFACTS == 'true'
+        with:
+          name: qualidade
+          path: |
+            reports/unit.xml
+            eval/results/deterministico.json
+          retention-days: 7
+
+  integracao:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       db:
         image: pgvector/pgvector:pg17
         env: { POSTGRES_PASSWORD: postgres }
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: valkey/valkey:8-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "valkey-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
     env:
-      DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
-      GOOGLE_GENERATIVE_AI_API_KEY: chave-falsa-para-ci # os testes nao chamam a API real
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+      REDIS_URL: redis://127.0.0.1:6379
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
+      - run: npm run test:integration -- --reporter=default --reporter=junit --outputFile.junit=reports/integration.xml
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always() && vars.CI_UPLOAD_ARTIFACTS == 'true'
+        with: { name: integracao, path: reports/integration.xml, retention-days: 7 }
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always() && vars.CI_UPLOAD_ARTIFACTS == 'true'
+        with:
+          name: playwright
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7
 
   seguranca:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
-      - uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 24, cache: npm }
-      - run: npm ci && npm audit --omit=dev --audit-level=high
+      - run: npm ci
+      - name: npm audit
+        shell: bash
+        run: npm audit --omit=dev --audit-level=high --json | tee npm-audit.json
+      - name: Gitleaks
+        if: success() || failure()
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp --volume "$PWD:/repo" --workdir /repo \
+            ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb \
+            git --redact=100 --report-format sarif --report-path /repo/gitleaks.sarif .
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always() && vars.CI_UPLOAD_ARTIFACTS == 'true'
+        with:
+          name: seguranca
+          path: |
+            npm-audit.json
+            gitleaks.sarif
+          retention-days: 7
 
   docker:
-    needs: [qualidade, seguranca]
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
+    timeout-minutes: 24
     steps:
-      - uses: actions/checkout@v4
-      - run: docker build -t rag-rh:ci .
-      - uses: aquasecurity/trivy-action@master # fixe por SHA ou versao antes de usar em producao
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false }
+      - run: docker build --pull -t rag-rh:ci .
+      - name: Smoke local
+        run: |
+          docker run -d --name rag-rh-smoke -p 127.0.0.1:3000:3000 rag-rh:ci
+          trap 'docker rm -f rag-rh-smoke' EXIT
+          curl --fail --retry 15 --retry-all-errors --retry-delay 1 --max-time 5 http://127.0.0.1:3000/api/health
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/ready)" = 503
+          test "$(docker inspect -f '{{.Config.User}}' rag-rh-smoke)" = app
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          version: v0.77.0
+          scan-type: image
           image-ref: rag-rh:ci
+          scanners: vuln
           severity: CRITICAL,HIGH
           exit-code: "1"
           ignore-unfixed: true
-      - name: Publicar no GHCR (somente main)
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+          cache: false
+          format: json
+          output: trivy.json
+      - name: Mostrar resultado do Trivy
+        if: always()
         run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          IMAGE=ghcr.io/${{ github.repository }}
-          docker tag rag-rh:ci $IMAGE:latest
-          docker tag rag-rh:ci $IMAGE:${{ github.sha }}
-          docker push $IMAGE:latest
-          docker push $IMAGE:${{ github.sha }}
-
-  deploy:
-    needs: docker
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Deploy por SSH
-        uses: appleboy/ssh-action@v1
-        with:
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          script: |
-            cd ${{ secrets.DEPLOY_PATH }}
-            docker compose pull app
-            docker compose up -d
+          if [ -s trivy.json ]; then
+            jq -r '.Results[]? | .Target as $t | .Vulnerabilities[]? | [$t,.VulnerabilityID,.PkgName,.Severity,.FixedVersion] | @tsv' trivy.json
+          fi
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always() && vars.CI_UPLOAD_ARTIFACTS == 'true'
+        with: { name: trivy, path: trivy.json, retention-days: 7 }

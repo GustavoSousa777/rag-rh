@@ -1,0 +1,96 @@
+name: release
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Deploy na infraestrutura existente após publicar a imagem"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: release-rag-rh
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    if: github.ref == 'refs/heads/main' && vars.ENABLE_RELEASE == 'true'
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      imagem: ${{ steps.imagem.outputs.ref }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false }
+      - run: docker build --pull -t rag-rh:ci .
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          scan-type: image
+          image-ref: rag-rh:ci
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: true
+          cache: false
+          format: json
+          output: trivy.json
+      - id: imagem
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_SHA"
+          docker tag rag-rh:ci "$image"
+          docker push "$image"
+          ref="$(docker image inspect "$image" --format '{{index .RepoDigests 0}}')"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: publicar
+    if: inputs.deploy && vars.ENABLE_DEPLOY == 'true'
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Deploy por SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          APP_IMAGE: ${{ needs.publicar.outputs.imagem }}
+        run: |
+          set -euo pipefail
+          umask 077
+          install -d "$HOME/.ssh"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/deploy"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$HOME/.ssh/deploy_hosts"
+          [[ "$DEPLOY_PATH" =~ ^/[a-zA-Z0-9._/-]+$ ]]
+          [[ "$APP_IMAGE" =~ ^ghcr.io/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]]
+          ssh -i "$HOME/.ssh/deploy" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/deploy_hosts" -l "$DEPLOY_USER" -- "$DEPLOY_HOST" \
+            "bash -s -- '$DEPLOY_PATH' '$APP_IMAGE'" <<'REMOTE'
+          set -euo pipefail
+          cd "$1"
+          arquivo=.env.deploy
+          anterior=.env.deploy.anterior
+          if [ -f "$arquivo" ]; then cp "$arquivo" "$anterior"; fi
+          printf 'APP_IMAGE=%s\n' "$2" > "$arquivo.tmp"
+          mv "$arquivo.tmp" "$arquivo"
+          compose() { docker compose --env-file .env --env-file "$arquivo" "$@"; }
+          if ! (compose pull app && compose up -d --wait --wait-timeout 90); then
+            if [ -f "$anterior" ]; then
+              cp "$anterior" "$arquivo"
+              compose up -d --wait --wait-timeout 90
+            fi
+            exit 1
+          fi
+          REMOTE

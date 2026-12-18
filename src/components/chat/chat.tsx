@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
+import { transporteChat, ErroChat } from "./transporte";
 import type { MensagemChat } from "@/lib/ai/tipos";
 import { Composer } from "./composer";
 import { IconeMenu, Marca } from "./icones";
@@ -16,23 +17,47 @@ const SUGESTOES = [
 ];
 
 export function Chat() {
-  const { messages, sendMessage, status, stop, setMessages, regenerate, error, clearError } = useChat<MensagemChat>();
+  const [conversa, setConversa] = useState(0);
+  return <Conversa key={conversa} reiniciar={() => setConversa((n) => n + 1)} />;
+}
+
+function Conversa({ reiniciar }: { reiniciar: () => void }) {
+  const [espera, setEspera] = useState(0);
+  const { messages, sendMessage, status, stop, setMessages, regenerate, error, clearError } =
+    useChat<MensagemChat>({
+      transport: transporteChat,
+      onError: (falha) => setEspera(falha instanceof ErroChat ? Math.max(0, Math.ceil((falha.repetirEm - Date.now()) / 1000)) : 0),
+    });
   const [menu, setMenu] = useState(false);
-  const [foco, setFoco] = useState(0);
   const fim = useRef<HTMLDivElement>(null);
   const rolagem = useRef<HTMLDivElement>(null);
   const colado = useRef(true);
+  const enviando = useRef(false);
+  const repetirEm = error instanceof ErroChat ? error.repetirEm : 0;
 
   const ocupado = status === "submitted" || status === "streaming";
 
-  const enviar = useCallback(
-    (texto: string) => {
-      colado.current = true;
-      clearError();
-      void sendMessage({ text: texto });
-    },
-    [sendMessage, clearError],
-  );
+  useEffect(() => {
+    if (!repetirEm) return;
+    const atualizar = () => setEspera(Math.max(0, Math.ceil((repetirEm - Date.now()) / 1000)));
+    const timer = setInterval(atualizar, 250);
+    return () => clearInterval(timer);
+  }, [repetirEm]);
+
+  const executar = useCallback((acao: () => Promise<void>) => {
+    if (ocupado || enviando.current || repetirEm > Date.now()) return;
+    enviando.current = true;
+    colado.current = true;
+    clearError();
+    void acao().finally(() => { enviando.current = false; });
+  }, [clearError, ocupado, repetirEm]);
+
+  const enviar = useCallback((texto: string) => {
+    executar(() => sendMessage({ text: texto }));
+  }, [executar, sendMessage]);
+
+  const refazer = () => executar(() => regenerate());
+  const bloqueado = repetirEm > 0 && espera > 0;
 
   // Acompanha o fim da conversa, a menos que a pessoa tenha rolado para cima.
   useEffect(() => {
@@ -46,10 +71,10 @@ export function Chat() {
   }
 
   function novaConversa() {
-    stop();
+    void stop();
     setMessages([]);
     clearError();
-    setFoco((n) => n + 1);
+    reiniciar();
   }
 
   const vazio = messages.length === 0;
@@ -58,16 +83,16 @@ export function Chat() {
 
   return (
     <div className="flex h-dvh bg-white">
-      <Sidebar aberta={menu} onFechar={() => setMenu(false)} onNova={novaConversa} onPergunta={enviar} desabilitado={ocupado} />
+      <Sidebar aberta={menu} onFechar={() => setMenu(false)} onNova={novaConversa} onPergunta={enviar} desabilitado={ocupado || bloqueado} />
 
       <main className="relative flex min-w-0 flex-1 flex-col">
         <header className="flex items-center gap-3 px-4 py-3 md:px-6">
-          <button type="button" onClick={() => setMenu(true)} aria-label="Abrir menu" className="rounded-lg p-1.5 text-ink hover:bg-wash md:hidden">
+          <button type="button" onClick={() => setMenu(true)} aria-label="Abrir menu" aria-expanded={menu} className="rounded-lg p-1.5 text-ink hover:bg-wash md:hidden">
             <IconeMenu className="h-5 w-5" />
           </button>
           <div className="flex items-center gap-2 text-[0.9rem] font-medium">
             <span className="h-2 w-2 rounded-full bg-brand" aria-hidden />
-            Manual de Políticas · v2026.1
+            Manual de Políticas · Demonstração
           </div>
         </header>
 
@@ -77,7 +102,7 @@ export function Chat() {
               <Marca className="h-14 w-14 rounded-2xl" />
               <h1 className="mt-6 text-balance text-[1.75rem] font-semibold tracking-tight sm:text-[2rem]">Como posso ajudar com o RH hoje?</h1>
               <p className="mt-2 max-w-md text-balance text-[0.95rem] text-muted">
-                Respondo com base no Manual de Políticas Internas e indico a seção de cada resposta.
+                Consulte o manual fictício de políticas internas e veja as fontes da resposta.
               </p>
               <div className="mt-8 grid w-full max-w-2xl gap-3 sm:grid-cols-2">
                 {SUGESTOES.map((s) => (
@@ -104,17 +129,14 @@ export function Chat() {
                     mensagem={m}
                     ativa={ocupado && i === messages.length - 1}
                     ultima={i === messages.length - 1}
-                    onRefazer={() => {
-                      colado.current = true;
-                      void regenerate();
-                    }}
+                    onRefazer={refazer}
                   />
                 ),
               )}
               {aguardando && (
                 <div className="flex gap-3 sm:gap-4" role="status">
                   <Marca className="mt-0.5 h-7 w-7" />
-                  <div className="flex items-center gap-1 py-2" aria-label="Pensando">
+                  <div className="flex items-center gap-1 py-2" aria-label="Consultando o manual">
                     <span className="ponto h-1.5 w-1.5 rounded-full bg-brand" />
                     <span className="ponto h-1.5 w-1.5 rounded-full bg-brand" />
                     <span className="ponto h-1.5 w-1.5 rounded-full bg-brand" />
@@ -123,13 +145,11 @@ export function Chat() {
               )}
               {error && (
                 <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-200 bg-brand-50 px-4 py-3 text-[0.9rem] text-brand-strong">
-                  <span>{error.message || "Não consegui responder agora."}</span>
+                  <span>{error instanceof ErroChat ? error.message : "A resposta foi interrompida. Verifique a conexão e tente de novo."}{bloqueado && ` Aguarde ${espera} s.`}</span>
                   <button
                     type="button"
-                    onClick={() => {
-                      clearError();
-                      void regenerate();
-                    }}
+                    onClick={refazer}
+                    disabled={bloqueado || ocupado}
                     className="rounded-lg bg-brand px-3 py-1.5 text-[0.82rem] font-medium text-white hover:bg-brand-strong"
                   >
                     Tentar de novo
@@ -141,7 +161,7 @@ export function Chat() {
           )}
         </div>
 
-        <Composer ocupado={ocupado} onEnviar={enviar} onParar={stop} foco={foco} />
+        <Composer ocupado={ocupado} bloqueado={bloqueado} onEnviar={enviar} onParar={stop} foco={0} />
       </main>
     </div>
   );

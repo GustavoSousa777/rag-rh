@@ -3,6 +3,9 @@ node_modules
 .git
 .env
 .env.*
-!.env.example
 eval/results
 *.md
+.github
+reports
+test-results
+playwright-report

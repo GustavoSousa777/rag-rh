@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EntradaInvalida, LIMITES, validarEntrada } from "@/lib/security/validar-entrada";
-import { RateLimiter, ipDe } from "@/lib/security/rate-limit";
+import { contextoDaPergunta, EntradaInvalida, lerJsonLimitado, LIMITES, validarEntrada } from "@/lib/security/validar-entrada";
 
 const user = (text: string) => ({ id: "u", role: "user", parts: [{ type: "text", text }] });
 
@@ -44,18 +43,26 @@ describe("validarEntrada", () => {
   });
 });
 
-describe("RateLimiter", () => {
-  it("bloqueia apos o maximo e libera depois da janela", () => {
-    const l = new RateLimiter(2, 1000);
-    expect(l.permitir("a", 0)).toBe(true);
-    expect(l.permitir("a", 100)).toBe(true);
-    expect(l.permitir("a", 200)).toBe(false);
-    expect(l.permitir("b", 200)).toBe(true);
-    expect(l.permitir("a", 1201)).toBe(true);
+
+describe("recepção do corpo HTTP", () => {
+  const req = (body: string, headers = { "content-type": "application/json" }) =>
+    new Request("http://localhost/api/chat", { method: "POST", body, headers });
+
+  it("limita bytes sem Content-Length, mesmo usando caracteres multibyte", async () => {
+    await expect(lerJsonLimitado(req("é".repeat(LIMITES.maxBytes / 2 + 1)))).rejects.toMatchObject({ status: 413 });
   });
 
-  it("usa o ultimo IP de X-Forwarded-For", () => {
-    const req = new Request("http://x", { headers: { "x-forwarded-for": "6.6.6.6, 203.0.113.9" } });
-    expect(ipDe(req)).toBe("203.0.113.9");
+  it("verifica tipo, comprimento declarado e JSON", async () => {
+    await expect(lerJsonLimitado(req("{}", { "content-type": "text/plain" }))).rejects.toMatchObject({ status: 415 });
+    await expect(lerJsonLimitado(req("x"))).rejects.toMatchObject({ status: 400 });
+    const mentiu = new Request("http://localhost/api/chat", { method: "POST", body: "{}", headers: { "content-type": "application/json", "content-length": "1" } });
+    await expect(lerJsonLimitado(mentiu)).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("remove fatos inventados pelo assistente e conserva perguntas para acompanhamento", () => {
+    const assistente = { role: "assistant", parts: [{ type: "text", text: "Auxílio de R$ 9.999" }] };
+    const { messages } = validarEntrada({ messages: [user("Qual o auxílio no híbrido?"), assistente, user("e no remoto?")] });
+    expect(contextoDaPergunta(messages)).toEqual({ pergunta: "e no remoto?", historico: ["Qual o auxílio no híbrido?"] });
+    expect(() => validarEntrada({ messages: [assistente, user("oi")] })).toThrow(EntradaInvalida);
   });
 });

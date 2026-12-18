@@ -28,8 +28,9 @@ export function Sidebar({
     <>
       {aberta && <div className="fixed inset-0 z-30 bg-ink/30 backdrop-blur-[1px] md:hidden" onClick={onFechar} aria-hidden />}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-[280px] flex-col border-r border-line bg-white transition-transform duration-200 md:static md:translate-x-0 ${aberta ? "translate-x-0" : "-translate-x-full"}`}
+        className={`fixed inset-y-0 left-0 z-40 flex w-[280px] flex-col border-r border-line bg-white transition-transform duration-200 md:visible md:static md:translate-x-0 ${aberta ? "visible translate-x-0" : "invisible -translate-x-full"}`}
         aria-label="Navegação"
+        onKeyDown={(event) => { if (event.key === "Escape") onFechar(); }}
       >
         <div className="flex items-center justify-between px-4 pb-3 pt-4">
           <div className="flex items-center gap-2.5">
